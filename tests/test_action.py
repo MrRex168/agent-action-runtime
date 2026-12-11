@@ -1,5 +1,7 @@
 import asyncio
 import time
+from typing import Awaitable
+
 import pytest
 
 from action_runtime import (
@@ -649,3 +651,125 @@ def test_action_rejects_nonfinite_timeout(timeout: float) -> None:
         @action(timeout=timeout)
         async def write() -> None:
             pass
+
+
+@pytest.mark.asyncio
+async def test_sync_wrapper_awaits_coroutine_before_verification() -> None:
+    observed = []
+
+    async def write() -> str:
+        await asyncio.sleep(0)
+        return "committed"
+
+    def verify(result: str) -> bool:
+        observed.append(result)
+        return result == "committed"
+
+    @action(verify=verify)
+    def wrapper() -> Awaitable[str]:
+        return write()
+
+    receipt = await execute(wrapper)
+
+    assert observed == ["committed"]
+    assert receipt.status is ExecutionStatus.SUCCESS
+    assert receipt.result == "committed"
+    assert receipt.verified is True
+
+
+@pytest.mark.asyncio
+async def test_async_callable_object_returns_resolved_result() -> None:
+    class Fetch:
+        async def __call__(self, record_id: str) -> str:
+            await asyncio.sleep(0)
+            return record_id
+
+    fetch = action(name="fetch")(Fetch())
+
+    receipt = await execute(fetch, "record-1")
+
+    assert receipt.status is ExecutionStatus.SUCCESS
+    assert receipt.result == "record-1"
+    assert receipt.attempts == 1
+
+
+@pytest.mark.asyncio
+async def test_returned_awaitable_failure_uses_retry_and_recovery() -> None:
+    calls = 0
+
+    async def read() -> None:
+        nonlocal calls
+        calls += 1
+        raise ConnectionError("service unavailable")
+
+    @action(retries=1, retry_safe=True)
+    def wrapper() -> Awaitable[None]:
+        return read()
+
+    receipt = await execute(wrapper)
+
+    assert receipt.status is ExecutionStatus.FAILED
+    assert receipt.recovery == "retry"
+    assert receipt.attempts == calls == 2
+    assert receipt.error == "ConnectionError: service unavailable"
+    assert receipt.result is None
+    assert [attempt.error for attempt in receipt.history] == [receipt.error] * 2
+
+
+@pytest.mark.asyncio
+async def test_cancellation_propagates_through_returned_awaitable() -> None:
+    started = asyncio.Event()
+    stopped = asyncio.Event()
+    calls = 0
+
+    async def read() -> None:
+        nonlocal calls
+        calls += 1
+        started.set()
+        try:
+            await asyncio.Future()
+        finally:
+            stopped.set()
+
+    @action(retries=1, retry_safe=True)
+    def wrapper() -> Awaitable[None]:
+        return read()
+
+    invocation = asyncio.create_task(execute(wrapper))
+    try:
+        await asyncio.wait_for(started.wait(), timeout=1)
+    finally:
+        invocation.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await invocation
+    assert stopped.is_set()
+    assert calls == 1
+
+
+@pytest.mark.asyncio
+async def test_reconciliation_uses_stable_key_after_payload_mutation() -> None:
+    writes = []
+    lookups = []
+    payload = {"label": "original"}
+
+    def reconcile(record: dict[str, str], *, operation_key: str) -> bool:
+        assert record is payload
+        assert record["label"] == "changed"
+        lookups.append(operation_key)
+        return (operation_key, "original") in writes
+
+    @action(retries=1, retry_safe=True, reconcile=reconcile)
+    def write(record: dict[str, str], *, operation_key: str) -> None:
+        writes.append((operation_key, record["label"]))
+        record["label"] = "changed"
+        raise ConnectionError("response lost after commit")
+
+    receipt = await execute(write, payload, operation_key="operation-1")
+
+    assert writes == [("operation-1", "original")]
+    assert lookups == ["operation-1"]
+    assert receipt.status is ExecutionStatus.SUCCESS
+    assert receipt.attempts == 1
+    assert receipt.verified is True
+    assert receipt.history[0].reconciled is True

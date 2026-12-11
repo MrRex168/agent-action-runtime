@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.0.0
+
+### Highlights
+
+- Stable Python execution API for permissions, invocation-bound approvals, postcondition verification, safe retries, reconciliation, and execution receipts.
+- Untimed actions resolve returned awaitables before verification. Synchronous timeout rejection and caller cancellation retain their existing behavior. [PR #15](https://github.com/MrRex168/agent-action-runtime/pull/15)
+- OpenAI tools reject reserved parameters at registration. Compatibility checks invoke tools without a model call on the minimum and current SDK versions. [PR #16](https://github.com/MrRex168/agent-action-runtime/pull/16)
+- The offline lost-response demo shows how to confirm one committed write by immutable operation ID. Install and quick-start instructions cover both a local release candidate and published GitHub wheels.
+
+### Upgrading from v0.2.0
+
+- Keep existing public imports, signatures, and receipt status handling. A wrapper that returns an awaitable now completes that awaitable within `execute()`, and its verifier sees the resolved value.
+- Rename OpenAI tool parameters named `action` or `approval` in a wrapper before registering the tool. Rename only the wrapper's inputs if your underlying API requires those names.
+- For ordinary calls, keep reconciliation keys separate from mutable payloads. Application-owned approvals retain their snapshot, authentication, expiration, and single-use responsibilities.
+- Treat timeout, cancellation, and a generic SDK tool error as potentially ambiguous outcomes. Check the system of record before issuing another write.
+
 ## v0.2.0
 
 Suggested GitHub release title: **Agent Action Runtime v0.2.0 — Safer Retries, Approvals, and Tool Receipts**
@@ -16,12 +32,3 @@ Suggested GitHub release title: **Agent Action Runtime v0.2.0 — Safer Retries,
 2. **Approvals.** Replace bare approvals and string shorthand with `Action.approval_request()`, an issued `Approval` with a finite expiration, and a configured `approval_validator`. Pass plain JSON values and preserve dictionary order. Existing pending records must be reissued, including after action re-registration or restart. Use `execute()` for policy-gated actions. Direct calls to `ask` and `deny` actions raise `PermissionError`. The application authenticates reviewers, checks their authority, validates full issued records, and atomically consumes single-use approvals.
 3. **OpenAI tool receipts.** Read `status` and `error_code` in place of parsing raw messages. Default tool output omits `error`, `history`, `approval`, `duration_ms`, and `result`. Configure `result_projection` only for selected fields suitable for the model. Invalid and oversized projections are omitted, and a generic SDK tool error means the execution outcome is unknown. Keep diagnostics inside the trusted application.
 4. **Receipt interpretation.** A failed final invocation carries no result from an earlier attempt. Successful history entries without a verifier now use `verified=None`. An expired runtime deadline stays a timeout even when async cleanup returns a late value.
-
-### Maintainer release checklist
-
-- [ ] Review and merge the release-readiness PR after Python 3.10–3.12, packaging, and SDK checks pass.
-- [ ] Verify the candidate version is `0.2.0` in both a clean wheel installation and distribution metadata. Confirm the wheel and source distribution pass `twine check`.
-- [ ] Run the offline CRM demo and the SDK contract test without a model call. Run the live OpenAI demo if credentials and a live check are available.
-- [ ] Review the migration notes and confirm the intended tagged commit is on `main`.
-- [ ] When ready to publish, create and push `v0.2.0` at that commit. The tag triggers the existing GitHub release workflow.
-- [ ] Confirm the release workflow attached the wheel and source distribution. Set the release title above, include the release highlights and migration notes, and smoke-test installation from the tag.

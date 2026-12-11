@@ -80,7 +80,13 @@ Those concerns usually end up scattered across tool functions, callbacks, prompt
 
 ## Install
 
-Install v0.2.0 from its GitHub tag:
+Install the wheel from the [published v0.2.0 GitHub release](https://github.com/MrRex168/agent-action-runtime/releases/tag/v0.2.0):
+
+```bash
+python -m pip install "https://github.com/MrRex168/agent-action-runtime/releases/download/v0.2.0/agent_action_runtime-0.2.0-py3-none-any.whl"
+```
+
+You can also install from the GitHub tag:
 
 ```bash
 python -m pip install "git+https://github.com/MrRex168/agent-action-runtime.git@v0.2.0"
@@ -172,10 +178,10 @@ The optional `reconcile` callback receives the action arguments after a failed i
 
 ## OpenAI Agents SDK
 
-The core package has no OpenAI dependency.
+The OpenAI integration is optional. Install the extra from the published wheel:
 
 ```bash
-python -m pip install "agent-action-runtime[openai] @ git+https://github.com/MrRex168/agent-action-runtime.git@v0.2.0"
+python -m pip install "agent-action-runtime[openai] @ https://github.com/MrRex168/agent-action-runtime/releases/download/v0.2.0/agent_action_runtime-0.2.0-py3-none-any.whl"
 ```
 
 ```python
@@ -192,6 +198,21 @@ tool = as_openai_tool(
     description="Update a customer's CRM status.",
 )
 ```
+
+The adapter reserves the tool parameter names `action` and `approval` for runtime control. If your callable uses either name, give the wrapper different parameter names and forward the values explicitly:
+
+```python
+def set_rule(*, action: str, approval: str) -> dict:
+    return {"configured": bool(action and approval)}
+
+@action()
+def set_rule_tool(rule_action: str, rule_approval_label: str) -> dict:
+    return set_rule(action=rule_action, approval=rule_approval_label)
+
+tool = as_openai_tool(set_rule_tool, description="Configure a rule.")
+```
+
+A tool argument such as `rule_approval_label` is ordinary application data. Human authorization uses the separate runtime approval flow.
 
 **OpenAI Agents SDK decides which tool to call. Agent Action Runtime controls how the selected action executes and whether its outcome can be trusted.**
 
@@ -251,6 +272,7 @@ Action -> Policy -> Approval -> Execute -> Verify -> Recover -> Receipt
 ## Examples
 
 - `examples/crm_failure_demo.py` — deterministic verification failure and escalation, no API key.
+- Run `python examples/lost_response_demo.py` from the repository checkout after installing the package. This offline example commits one write, loses its response, and reconciles by an immutable operation ID. It prints the final receipt, including the original failure in attempt history.
 - `examples/openai_agents_demo.py` — live OpenAI Agents SDK integration. Install the `openai` extra and set `OPENAI_API_KEY`.
 
 ## Development

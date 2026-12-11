@@ -96,3 +96,17 @@ async def test_sdk_fallback_hides_unexpected_runtime_error(monkeypatch: pytest.M
     output = await tool.on_invoke_tool(context, tool_call.arguments)
 
     assert output == "The tool could not return an execution receipt."
+
+
+@pytest.mark.parametrize(
+    ("argument_name", "func"),
+    [
+        ("action", lambda *, action: action),
+        ("approval", lambda *, approval: approval),
+    ],
+)
+def test_real_openai_sdk_rejects_reserved_tool_parameters(argument_name, func) -> None:
+    pytest.importorskip("agents")
+
+    with pytest.raises(ValueError, match=rf"Reserved OpenAI tool parameter name\(s\): {argument_name}"):
+        as_openai_tool(action(name="configure")(func), description="Configure a rule.")

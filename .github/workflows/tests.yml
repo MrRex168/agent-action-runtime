@@ -59,9 +59,19 @@ jobs:
           python -m pip install --force-reinstall dist/*.whl
           python -c "from importlib.metadata import version; import action_runtime; assert action_runtime.__version__ == version('agent-action-runtime')"
 
+      - name: Run offline lost-response demo
+        run: python examples/lost_response_demo.py
 
   openai-adapter:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - sdk: minimum
+            requirement: "openai-agents==0.3.0"
+          - sdk: current
+            requirement: "openai-agents"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -73,7 +83,11 @@ jobs:
           cache: pip
 
       - name: Install with OpenAI Agents SDK
-        run: python -m pip install -e ".[dev,openai]"
+        env:
+          SDK_REQUIREMENT: ${{ matrix.requirement }}
+        run: |
+          python -m pip install -e ".[dev,openai]" "$SDK_REQUIREMENT"
+          python -c "import agents; from importlib.metadata import version; print(version('openai-agents'))"
 
       - name: Validate real OpenAI tool schema and invocation
         run: pytest -q tests/test_openai_sdk_contract.py

@@ -17,26 +17,27 @@ class _ActionDeadlineExceeded(Exception):
 
 
 async def _invoke(action: Action[..., Any], *args: Any, **kwargs: Any) -> Any:
-    if inspect.iscoroutinefunction(action.func):
-        awaitable = action.func(*args, **kwargs)
-        if action.config.timeout is None:
-            return await awaitable
-        task = asyncio.ensure_future(awaitable)
-        try:
-            done, _ = await asyncio.wait((task,), timeout=action.config.timeout)
-            if task in done:
-                return task.result()
-            raise _ActionDeadlineExceeded
-        finally:
-            if not task.done():
-                task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
+    if action.config.timeout is None:
+        result = action.func(*args, **kwargs)
+        if inspect.isawaitable(result):
+            return await result
+        return result
 
-    if action.config.timeout is not None:
+    if not inspect.iscoroutinefunction(action.func):
         raise RuntimeError(
             "timeouts require an async action; sync actions cannot be safely interrupted"
         )
-    return action.func(*args, **kwargs)
+
+    task = asyncio.ensure_future(action.func(*args, **kwargs))
+    try:
+        done, _ = await asyncio.wait((task,), timeout=action.config.timeout)
+        if task in done:
+            return task.result()
+        raise _ActionDeadlineExceeded
+    finally:
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
 
 
 async def _verify(action: Action[..., Any], value: Any) -> bool | None:

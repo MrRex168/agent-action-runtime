@@ -146,15 +146,15 @@ Existing `ask` callers must migrate from bare approvals and string shorthand to 
 
 ## Verification and recovery
 
-A verifier checks the postcondition after the tool returns. An exception, timeout, or failed verification can leave a remote write's outcome uncertain.
+For untimed actions, the runtime awaits a returned awaitable before giving its resolved result to the verifier. A verifier checks the postcondition after the action completes. An exception, timeout, or failed verification can leave a remote write's outcome uncertain.
 
 **Retry default:** `retries=N` sets the retry budget. To authorize replay, also set `retry_safe=True` and use `on_failure="retry"`. Declare retry safety when repeating the action is harmless or the downstream service enforces deduplication for the same logical operation. An unresolved failure without that declaration returns `needs_review` after one attempt, including under `on_failure="fail"`. For retry-safe actions, `fail` stops after one attempt and `escalate` reports `needs_review`. Exhausting an authorized retry budget reports `failed`, which describes runtime execution and does not establish that a remote write was absent.
 
-An application can pass its idempotency key as an ordinary action argument. The runtime reuses the invocation arguments across attempts. Choose a unique key for each logical operation and reuse it for that operation while the downstream service's deduplication guarantee applies. For agent tools, use trusted application state to supply the key when replay safety depends on it. The runtime does not generate keys, enforce downstream deduplication, or guarantee exactly-once delivery.
+An application can pass its idempotency key as an ordinary action argument. Pass the key separately from mutable payloads so retries and reconciliation can use the same immutable identifier. Choose a unique key for each logical operation and reuse it for that operation while the downstream service's deduplication guarantee applies. For agent tools, use trusted application state to supply the key when replay safety depends on it. The runtime does not generate keys, enforce downstream deduplication, or guarantee exactly-once delivery.
 
 ```python
-async def already_written(record: dict, *, idempotency_key: str) -> bool:
-    return await store.confirm_write(record, idempotency_key=idempotency_key)
+async def already_written(_record: dict, *, idempotency_key: str) -> bool:
+    return await store.confirm_write(idempotency_key=idempotency_key)
 
 @action(
     retries=2,
@@ -168,7 +168,7 @@ async def write_record(record: dict, *, idempotency_key: str) -> dict:
 receipt = await execute(write_record, record, idempotency_key=operation_id)
 ```
 
-The optional `reconcile` callback receives the original action arguments after a failed invocation or verification, before any replay. It can be synchronous or asynchronous. Use a read-only check against an authoritative source and return `True` only when it confirms the intended operation succeeded. A false result or callback exception leaves success unconfirmed and does not authorize replay. A confirmed operation returns `success` with `verified=True` and no result payload. Attempt history retains the original error and records the reconciliation outcome and any callback error.
+The optional `reconcile` callback receives the action arguments after a failed invocation or verification, before any replay. Ordinary calls retain Python object reference semantics. Mutations to an argument can be visible to reconciliation and subsequent attempts. Approval-bound calls reconstruct fresh inputs from the approved snapshot for each attempt and reconciliation. Use the separate immutable operation key to look up the intended operation in the system of record. It can be synchronous or asynchronous. Use a read-only check against an authoritative source and return `True` only when it confirms the intended operation succeeded. A false result or callback exception leaves success unconfirmed and does not authorize replay. A confirmed operation returns `success` with `verified=True` and no result payload. Attempt history retains the original error and records the reconciliation outcome and any callback error.
 
 ## OpenAI Agents SDK
 

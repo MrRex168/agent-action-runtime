@@ -8,7 +8,7 @@ Use GitHub's private vulnerability reporting for this repository when available.
 
 ## Supported versions
 
-The project is currently pre-1.0. Security fixes target the latest released version.
+Security fixes target the latest published release. Once v1.0.0 is published, upgrade to the latest v1.x release to receive fixes.
 
 ## Execution safety
 

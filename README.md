@@ -1,306 +1,120 @@
 # Agent Action Runtime
 
-> **Agents decide. Action Runtime executes safely.**
+[![Package version 1.0.0](https://img.shields.io/badge/package-1.0.0-blue)](https://github.com/MrRex168/agent-action-runtime/releases)
+[![Python 3.10–3.12 tested](https://img.shields.io/badge/tested%20Python-3.10%20%E2%80%93%203.12-blue)](#compatibility)
+[![MIT license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Tests](https://github.com/MrRex168/agent-action-runtime/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/MrRex168/agent-action-runtime/actions/workflows/tests.yml)
 
-**Framework-neutral execution control for AI agent actions: permissions, approvals, retries, verification, recovery, and receipts.**
+**Agents decide. Action Runtime executes safely.**
 
-A tool returning `200 OK` does not mean the real-world action succeeded. Agent Action Runtime sits between an agent's decision and the side effect, then checks what actually happened.
+**A successful tool call does not necessarily mean a successful action.**
+
+Wrap existing Python functions that send messages, update records, or call APIs. Agent Action Runtime checks permissions, verifies the outcome, and returns a receipt that helps your application decide whether to continue or review. The core has no runtime dependencies and works with your existing agent framework.
 
 ```text
-Agent / LLM
-    |
-    v
-Action Runtime
-    |
-    +--> Policy --> Approval --> Execute --> Verify --> Recover --> Receipt
-    |
-    v
-Tool / API / Environment
+Agent or application
+    └─ execute() → policy / approval → action → verify / recover → receipt
+                                          └─ API or system of record
 ```
 
-## The 30-second example
+## Install
+
+For a published release, download the wheel from [GitHub Releases](https://github.com/MrRex168/agent-action-runtime/releases) into an empty directory and install it in a virtual environment:
+
+```bash
+python -m pip install ./agent_action_runtime-*.whl
+```
+
+To evaluate v1.0.0 before its release assets are published, check out the candidate commit and run `python -m pip install .` from the checkout. Use a separate virtual environment for candidate verification.
+
+## Quick start
+
+Save as `quickstart.py` and run `python quickstart.py`. This example wraps an existing write and then checks the system of record.
 
 ```python
 import asyncio
 
 from action_runtime import action, execute
 
-crm = {"1842": {"status": "new"}}
+crm = {"1842": "new"}
 
-def verify_status(result: dict) -> bool:
-    return crm[result["customer_id"]]["status"] == result["requested_status"]
-
-@action(
-    permission="allow",
-    verify=verify_status,
-    on_failure="escalate",
-)
-async def update_crm(customer_id: str, status: str) -> dict:
+def update_customer(customer_id: str, status: str) -> dict:
+    crm[customer_id] = status
     return {"customer_id": customer_id, "requested_status": status}
 
-async def main() -> None:
-    receipt = await execute(update_crm, "1842", "qualified")
-    print(receipt.status.value)  # needs_review
-    print(receipt.verified)  # False
-    print(receipt.history)   # execution + verification record
+def verify_status(result: dict) -> bool:
+    return crm[result["customer_id"]] == result["requested_status"]
 
-asyncio.run(main())
+update = action(verify=verify_status)(update_customer)
+
+receipt = asyncio.run(execute(update, "1842", "qualified"))
+print(receipt.status.value, receipt.verified, receipt.attempts)
+# success True 1
 ```
 
-The agent decides **what** to do. The runtime controls **how the action executes** and whether success is trustworthy.
+## Try two offline failure cases
 
-## Why this exists
+Run these from the repository checkout with the package installed. Both use simulated services and require no credentials.
 
-Production agents increasingly send email, update CRMs, modify files, call APIs, create tickets, run commands, and trigger workflows. The dangerous gap is after the model chooses a tool:
+| Demo | Command | Expected outcome |
+| --- | --- | --- |
+| [API reports success without a state change](examples/crm_failure_demo.py) | `python examples/crm_failure_demo.py` | Verification fails and the receipt returns `needs_review`. |
+| [Write commits but the response is lost](examples/lost_response_demo.py) | `python examples/lost_response_demo.py` | A read-only lookup by immutable operation ID confirms the write. The receipt records success, one attempt, and the original response failure in its history. |
 
-- Should this action be allowed?
-- Does a human need to approve it?
-- What happens on timeout or transient failure?
-- Did the requested state actually change?
-- Should failure retry, stop, or escalate?
-- What record explains what happened?
+## Read the receipt
 
-Those concerns usually end up scattered across tool functions, callbacks, prompts, and framework-specific middleware. Agent Action Runtime gives them one portable action contract.
-
-## What you get
-
-| Capability | v0.2.0 behavior |
+| Status | What to do |
 | --- | --- |
-| Policy | `allow`, `deny`, `ask` |
-| Human approval | Invocation-bound approval checked by a trusted application validator |
-| Retries | Bounded retries for actions explicitly declared retry-safe |
-| Timeouts | Per-attempt timeout for async action calls |
-| Verification | Sync or async postcondition verifier |
-| Recovery | `retry`, `fail`, `escalate` |
-| Receipts | Result, status, attempts, verification, recovery, approval, history |
-| Frameworks | Native Python + optional OpenAI Agents SDK adapter |
-| Infrastructure | Local-first, stateless, no server/database required |
+| `success` | Continue if the execution meets your requirements. `verified=True` means verification or reconciliation confirmed the outcome. `verified=None` means no check confirmed it. |
+| `approval_required` | Request authorization for the exact action and arguments. No attempt was made. |
+| `denied` | Stop. No attempt was made. |
+| `failed` | Inspect the error and attempt history. A failure receipt does not establish that a remote write was absent. |
+| `needs_review` | Check the authoritative system before another write. A timeout or lost response can follow a committed change. |
 
-> **Timeout and cancellation:** A timeout applies to one async action attempt. The runtime requests cancellation and waits for cleanup, so elapsed time can exceed the timeout. Verification, reconciliation, and approval validation have their own application-managed I/O deadlines. Caller cancellation propagates without a receipt or automatic replay. A remote write may already have committed in either case. Sync callbacks run inline, and sync actions configured with a timeout are rejected before invocation.
+The trusted Python receipt includes the result, verification state, recovery decision, and attempt history. It may contain sensitive diagnostics. Keep it inside the application trust boundary.
 
-## Install
+## Permissions and approvals
 
-Install the wheel from the [published v0.2.0 GitHub release](https://github.com/MrRex168/agent-action-runtime/releases/tag/v0.2.0):
+- `allow` is the default. Use `execute()` to apply runtime verification and recovery.
+- `deny` blocks execution. Direct calls to `deny` and `ask` actions raise `PermissionError`.
+- `ask` requires an invocation-bound `Approval` and a configured `approval_validator`. The runtime checks the decision, expiry, action instance, and bound argument digest before consulting the validator.
 
-```bash
-python -m pip install "https://github.com/MrRex168/agent-action-runtime/releases/download/v0.2.0/agent_action_runtime-0.2.0-py3-none-any.whl"
-```
+For `ask`, call `wrapped.approval_request(*args, **kwargs)`, then show those exact inputs to an authenticated reviewer. When the reviewer authorizes the request, the trusted application issues an `Approval` with `ApprovalDecision.APPROVE`, the original request, and a finite `expires_at` in Unix seconds. Pass it to `execute(wrapped, *args, approval=issued, **kwargs)`.
 
-You can also install from the GitHub tag:
+The trusted validator checks the issued record and returns literal `True` only after authorization. It must atomically consume single-use approvals. The application controls reviewer authentication, storage, and replay protection. Keep raw callables and action registration inside that boundary. Approval-bound inputs must be plain JSON values, preserve dictionary order, and are restored from the approved snapshot. Approvals are scoped to that registered action instance, so restart or re-registration requires a new request.
 
-```bash
-python -m pip install "git+https://github.com/MrRex168/agent-action-runtime.git@v0.2.0"
-```
+## Verification, retry, and reconciliation
 
-For development:
+- **Verify the outcome.** A `verify(result)` callback can read the actual state after the action finishes. Untimed callables that return awaitables are awaited before verification.
+- **Enable replay explicitly.** For automatic retries, set a positive `retries` budget, `retry_safe=True`, and `on_failure="retry"`. Do this only when replay is harmless or the downstream system enforces deduplication. For retry-safe actions, `fail` stops after one failure and `escalate` sends it to review. An unresolved failure without a retry-safety declaration returns `needs_review` after one attempt.
+- **Reconcile uncertain writes.** A read-only `reconcile` callback receives the action arguments after invocation or verification fails. Use a separate immutable operation key against the system of record. Returning literal `True` produces a verified success with no result payload. A false result or exception cannot authorize replay on its own.
+- **Account for mutable inputs.** Ordinary calls keep Python object references across attempts and reconciliation. Approval-bound calls reconstruct fresh inputs from the approved snapshot.
+- **Bound I/O at the application.** A timeout applies to an individual async action attempt and can outlast the configured duration while cancellation completes. Sync actions with a timeout are rejected before invocation. Sync callbacks run inline. Configure I/O deadlines for verification, reconciliation, and approval validators. Caller cancellation propagates without a receipt or automatic replay and cannot roll back a remote write.
 
-```bash
-git clone https://github.com/MrRex168/agent-action-runtime.git
-cd agent-action-runtime
-python -m pip install -e ".[dev]"
-pytest
-```
+The application supplies operation keys and handles review. The runtime provides no durable execution, approval store, sandbox, or exactly-once guarantee. See [SECURITY.md](SECURITY.md) for the trust boundaries and private reporting instructions.
 
-Requires Python 3.10 or newer. CI covers Python 3.10–3.12. See the [changelog and migration notes](CHANGELOG.md#upgrading-from-v010) when upgrading from v0.1.0.
+## Optional OpenAI Agents SDK integration
 
-## Killer demo: API success != action success
+From a candidate checkout, install with `python -m pip install '.[openai]'`. From a downloaded release wheel, install the extra by appending `[openai]` to the wheel path and quoting the argument.
 
-Run without an LLM or API key:
-
-```bash
-python examples/crm_failure_demo.py
-```
-
-The fake CRM reports API success but never changes the system of record. The runtime verifies the postcondition and escalates immediately because this action uses `on_failure="escalate"`:
-
-```text
-ACTION:        update_crm
-ATTEMPTS:      1
-VERIFIED:      False
-RECOVERY:      escalate
-FINAL STATUS:  needs_review
-```
-
-**A successful tool call is not necessarily a successful action.**
-
-## Permissions and human approval
+Using the wrapped `update` action from the quick start:
 
 ```python
-from action_runtime import action, execute
-
-@action(permission="ask", approval_validator=approval_store.validate_and_consume)
-async def send_email(to: str, body: str) -> dict:
-    ...
-
-to, body = "customer@example.com", "Hello"
-request = send_email.approval_request(to, body)
-
-# Application code presents this exact request to an authenticated reviewer.
-# An authorized approval is issued and recorded by the application.
-approval = await approval_service.review_and_issue(request, to=to, body=body)
-
-receipt = await execute(send_email, to, body, approval=approval)
-```
-
-`approval_store` and `approval_service` represent trusted application code. Issue an `Approval` with `ApprovalDecision.APPROVE`, the original `ApprovalRequest`, and a finite `expires_at` in Unix seconds. The request contains a unique invocation ID, an action-instance ID, and a digest of the bound arguments. Store an immutable record of the arguments shown to the reviewer along with the request, and preserve dictionary order when reconstructing those arguments.
-
-The runtime checks the decision, expiry, action instance, and argument digest before calling the configured sync or async validator. The validator must authenticate the full record against a trusted issuance source, enforce the reviewer's authority and expiry, and return literal `True` only after authorization. For single-use approval, the store must check and consume the record in one atomic operation so concurrent requests cannot both pass. Treat approval records as sensitive and reissue a consumed approval only through a new review. An invocation ID or digest alone carries no authorization.
-
-Approval-bound arguments accept plain JSON values with string dictionary keys and finite numbers. The runtime binds default values and equivalent positional and keyword arguments, preserves dictionary order, and supplies fresh snapshots to attempts and reconciliation. Approvals apply to the registered action instance that created the request. Recreating the action, including on process restart, requires a new request. A successful admission covers that execution and its configured safe retries.
-
-Existing `ask` callers must migrate from bare approvals and string shorthand to bound records and a configured validator. Missing approval returns `approval_required`, invalid approval returns `denied`, and explicit denial remains terminal. Only a validated approval is attached to a receipt. Direct calls to `ask` and `deny` actions raise `PermissionError`. Keep the raw callable and action registration under trusted application control.
-
-## Verification and recovery
-
-For untimed actions, the runtime awaits a returned awaitable before giving its resolved result to the verifier. A verifier checks the postcondition after the action completes. An exception, timeout, or failed verification can leave a remote write's outcome uncertain.
-
-**Retry default:** `retries=N` sets the retry budget. To authorize replay, also set `retry_safe=True` and use `on_failure="retry"`. Declare retry safety when repeating the action is harmless or the downstream service enforces deduplication for the same logical operation. An unresolved failure without that declaration returns `needs_review` after one attempt, including under `on_failure="fail"`. For retry-safe actions, `fail` stops after one attempt and `escalate` reports `needs_review`. Exhausting an authorized retry budget reports `failed`, which describes runtime execution and does not establish that a remote write was absent.
-
-An application can pass its idempotency key as an ordinary action argument. Pass the key separately from mutable payloads so retries and reconciliation can use the same immutable identifier. Choose a unique key for each logical operation and reuse it for that operation while the downstream service's deduplication guarantee applies. For agent tools, use trusted application state to supply the key when replay safety depends on it. The runtime does not generate keys, enforce downstream deduplication, or guarantee exactly-once delivery.
-
-```python
-async def already_written(_record: dict, *, idempotency_key: str) -> bool:
-    return await store.confirm_write(idempotency_key=idempotency_key)
-
-@action(
-    retries=2,
-    retry_safe=True,  # store.write enforces deduplication by key
-    verify=lambda result: result["persisted"] is True,
-    reconcile=already_written,
-)
-async def write_record(record: dict, *, idempotency_key: str) -> dict:
-    return await store.write(record, idempotency_key=idempotency_key)
-
-receipt = await execute(write_record, record, idempotency_key=operation_id)
-```
-
-The optional `reconcile` callback receives the action arguments after a failed invocation or verification, before any replay. Ordinary calls retain Python object reference semantics. Mutations to an argument can be visible to reconciliation and subsequent attempts. Approval-bound calls reconstruct fresh inputs from the approved snapshot for each attempt and reconciliation. Use the separate immutable operation key to look up the intended operation in the system of record. It can be synchronous or asynchronous. Use a read-only check against an authoritative source and return `True` only when it confirms the intended operation succeeded. A false result or callback exception leaves success unconfirmed and does not authorize replay. A confirmed operation returns `success` with `verified=True` and no result payload. Attempt history retains the original error and records the reconciliation outcome and any callback error.
-
-## OpenAI Agents SDK
-
-The OpenAI integration is optional. Install the extra from the published wheel:
-
-```bash
-python -m pip install "agent-action-runtime[openai] @ https://github.com/MrRex168/agent-action-runtime/releases/download/v0.2.0/agent_action_runtime-0.2.0-py3-none-any.whl"
-```
-
-```python
-from action_runtime import action
 from action_runtime.adapters.openai_agents import as_openai_tool
 
-@action(verify=lambda result: result["persisted"], on_failure="escalate")
-def update_crm(customer_id: str, status: str) -> dict:
-    # Stubbed response for illustration.
-    return {"persisted": False}
-
-tool = as_openai_tool(
-    update_crm,
-    description="Update a customer's CRM status.",
-)
+tool = as_openai_tool(update, description="Update a customer status.")
 ```
 
-The adapter reserves the tool parameter names `action` and `approval` for runtime control. If your callable uses either name, give the wrapper different parameter names and forward the values explicitly:
+The adapter keeps supported parameters in the tool schema. If an existing callable takes an `action` or `approval` argument, expose it under a different name in a wrapper and forward it explicitly, such as `set_rule(action=rule_action)`. Handle `ask` actions through the Python approval flow.
 
-```python
-def set_rule(*, action: str, approval: str) -> dict:
-    return {"configured": bool(action and approval)}
+The model receives bounded JSON metadata with `action`, `status`, `attempts`, `verified`, `recovery`, and `error_code`. Results and raw diagnostics stay private by default. An optional synchronous `result_projection` can expose selected JSON-compatible data on success if the receipt fits within 4 KiB. If the adapter returns a generic tool error, treat the outcome as unknown.
 
-@action()
-def set_rule_tool(rule_action: str, rule_approval_label: str) -> dict:
-    return set_rule(action=rule_action, approval=rule_approval_label)
+The [live SDK demo](examples/openai_agents_demo.py) requires `OPENAI_API_KEY`. CI exercises real SDK tool invocation offline on the declared minimum and a current resolved SDK version.
 
-tool = as_openai_tool(set_rule_tool, description="Configure a rule.")
-```
+## Compatibility
 
-A tool argument such as `rule_approval_label` is ordinary application data. Human authorization uses the separate runtime approval flow.
+Python 3.10–3.12 are tested. The stable API is the package-level `action`, `execute`, `Action`, `ActionConfig`, `Permission`, `Recovery`, `Approval`, `ApprovalDecision`, `ApprovalRequest`, `Attempt`, `ExecutionReceipt`, and `ExecutionStatus`, plus `as_openai_tool` from `action_runtime.adapters.openai_agents`. The documented receipt statuses and model-facing fields are part of the contract. Treat diagnostic messages as human-readable text and allow new optional fields. Breaking changes to the stable surface require a major release.
 
-**OpenAI Agents SDK decides which tool to call. Agent Action Runtime controls how the selected action executes and whether its outcome can be trusted.**
+See the [changelog and migration guide](CHANGELOG.md#upgrading-from-v020). Use [CONTRIBUTING.md](CONTRIBUTING.md) for development and testing. After v1.0, maintenance prioritizes security fixes, confirmed defects, compatibility, and improvements supported by demonstrated user demand.
 
-The adapter keeps those responsibilities separate:
-
-```text
-OpenAI Agents SDK -> agent selects action -> Agent Action Runtime
-                                            |
-                                            +-> Policy -> Execute -> Verify -> Recover -> Receipt
-                                                                          |
-                                                                          v
-                                                                    actual state
-```
-
-The tool returns compact JSON with `action`, `status`, `attempts`, `verified`, `recovery`, and `error_code`. The error code is `null` on success, or one of `execution_failed`, `verification_failed`, `denied`, `approval_required`, or `outcome_uncertain`. Use `status` to decide how to proceed.
-
-**Output compatibility:** Tool consumers should migrate from the raw `error` field to `error_code`. Duration, approval records, attempt history, and raw results are omitted by default. Trusted application code can still obtain the full receipt through `execute()`.
-
-To expose selected data from a successful action, configure a trusted synchronous `result_projection` on `as_openai_tool()`, for example `result_projection=lambda result: {"count": result["count"]}`. The adapter includes its JSON-serializable output as `result` only if the full receipt fits within 4,096 UTF-8 bytes. Serialization uses ASCII escapes, and the displayed action name is limited to 128 characters. A projection that raises, produces invalid JSON data, or exceeds the size limit is omitted while the execution status is preserved. If the SDK cannot obtain a receipt, it returns a generic tool error. Treat that response as an unknown execution outcome.
-
-See `examples/openai_agents_demo.py` for the CRM scenario where the API returns `200` but the requested state never changes.
-
-## Execution receipt
-
-```python
-ExecutionReceipt(
-    action="update_crm",
-    status=ExecutionStatus.NEEDS_REVIEW,
-    attempts=1,
-    verified=False,
-    recovery="escalate",
-    error="VerificationError: verifier returned false",
-    history=(...),
-)
-```
-
-The full receipt is available to trusted application code for diagnostics and audit logging.
-
-## What this is not
-
-Agent Action Runtime is **not** an agent framework, LLM SDK, workflow engine, MCP gateway, observability platform, evaluation framework, memory system, credential vault, or sandbox.
-
-It owns one boundary:
-
-> **When an agent decides to act, how should that action execute safely and reliably?**
-
-## v0.2.0 scope
-
-```text
-Action -> Policy -> Approval -> Execute -> Verify -> Recover -> Receipt
-```
-
-**Included now:** native Python actions, policy, approval, async timeouts, retries, verification, recovery, receipts, OpenAI Agents adapter.
-
-**Not yet:** durable pending approvals, distributed execution, credential management, sandboxing, centralized policy service, dashboards, or additional framework adapters.
-
-## Examples
-
-- `examples/crm_failure_demo.py` — deterministic verification failure and escalation, no API key.
-- Run `python examples/lost_response_demo.py` from the repository checkout after installing the package. This offline example commits one write, loses its response, and reconciles by an immutable operation ID. It prints the final receipt, including the original failure in attempt history.
-- `examples/openai_agents_demo.py` — live OpenAI Agents SDK integration. Install the `openai` extra and set `OPENAI_API_KEY`.
-
-## Development
-
-```bash
-python -m pip install -e ".[dev]"
-pytest
-python -m build
-python -m twine check dist/*
-```
-
-CI tests Python 3.10, 3.11, and 3.12, validates distributions, and smoke-tests the built wheel.
-
-See `CONTRIBUTING.md` for contribution guidance and `SECURITY.md` for vulnerability reporting.
-
-## Roadmap
-
-Near-term candidates
-
-- More framework adapters
-- Durable approval handoff
-- Policy composition
-- Idempotency primitives
-- Structured receipt exporters
-- Hosted policy/approval/audit control plane
-
-The open-source runtime will remain focused on the execution boundary.
-
-## License
-
-MIT
+License available under [MIT](LICENSE).

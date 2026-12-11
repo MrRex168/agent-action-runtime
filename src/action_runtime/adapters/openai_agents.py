@@ -84,6 +84,15 @@ def as_openai_tool(
             "automatic model tool calls cannot supply human approval"
         )
 
+    signature = inspect.signature(action.func)
+    reserved_names = {"action", "approval"}.intersection(signature.parameters)
+    if reserved_names:
+        names = ", ".join(sorted(reserved_names))
+        raise ValueError(
+            f"Reserved OpenAI tool parameter name(s): {names}. "
+            "Wrap the callable with different parameter names."
+        )
+
     async def invoke(*args: Any, **kwargs: Any) -> str:
         receipt = await execute(action, *args, **kwargs)
         return _receipt_json(receipt, result_projection)
@@ -102,7 +111,7 @@ def as_openai_tool(
     # The Agents SDK builds a strict tool schema from inspect.signature().
     # Preserve the action's explicit parameters while keeping the adapter's
     # model-visible return value as a serialized execution receipt.
-    invoke.__signature__ = inspect.signature(action.func).replace(  # type: ignore[attr-defined]
+    invoke.__signature__ = signature.replace(  # type: ignore[attr-defined]
         return_annotation=str
     )
 

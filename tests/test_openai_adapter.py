@@ -189,3 +189,22 @@ async def test_tool_handles_projection_exceptions(wrap_tool) -> None:
     assert json.loads(output)["status"] == "success"
     assert "result" not in json.loads(output)
     assert "private-projection-detail" not in output
+
+
+@pytest.mark.asyncio
+async def test_tool_omits_trusted_operation_id(wrap_tool, monkeypatch) -> None:
+    from action_runtime import execute_with_operation_id
+
+    async def execute_correlated(action, *args, **kwargs):
+        return await execute_with_operation_id(action, "private-operation-id", *args, **kwargs)
+
+    monkeypatch.setattr("action_runtime.adapters.openai_agents.execute", execute_correlated)
+
+    @action()
+    def read() -> int:
+        return 1
+
+    output = await wrap_tool(read, description="Read value.")()
+    assert json.loads(output)["status"] == "success"
+    assert "operation_id" not in json.loads(output)
+    assert "private-operation-id" not in output

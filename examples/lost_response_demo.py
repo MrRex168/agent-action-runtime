@@ -1,10 +1,11 @@
 """Simulate a lost write response without an API key or external service."""
 
 import asyncio
+import json
 from dataclasses import asdict
 from pprint import pprint
 
-from action_runtime import ExecutionStatus, action, execute
+from action_runtime import ExecutionStatus, action, execute_with_operation_id
 
 
 async def main() -> None:
@@ -22,20 +23,28 @@ async def main() -> None:
         raise ConnectionError("response lost after commit")
 
     operation_id = "crm-update-1842"
-    receipt = await execute(update_status, "qualified", operation_id=operation_id)
+    receipt = await execute_with_operation_id(
+        update_status, operation_id, "qualified", operation_id=operation_id,
+    )
+    assert receipt.result is None
 
     assert write_count == receipt.attempts == 1
     assert receipt.status is ExecutionStatus.SUCCESS
     assert receipt.verified is True
     assert receipt.history[0].reconciled is True
 
-    print(f"Operation ID: {operation_id}")
+    saved_receipt = json.dumps(asdict(receipt))
+    del receipt, operation_id
+    restored = json.loads(saved_receipt)
+    assert restored["operation_id"] == "crm-update-1842"
+    assert restored["result"] is None
+    assert write_count == 1
+
+    print(f"Restored operation ID: {restored['operation_id']}")
     print(f"Committed writes: {write_count}")
     print("Execution receipt")
-    details = asdict(receipt)
-    details["status"] = receipt.status.value
-    details.pop("duration_ms")  # Keep demo output deterministic.
-    pprint(details)
+    restored.pop("duration_ms")  # Keep demo output deterministic.
+    pprint(restored)
 
 
 if __name__ == "__main__":

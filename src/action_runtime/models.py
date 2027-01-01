@@ -56,3 +56,4 @@ class ExecutionReceipt:
     approval: Approval | None = None
     error: str | None = None
     history: tuple[Attempt, ...] = ()
+    operation_id: str | None = None

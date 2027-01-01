@@ -73,6 +73,12 @@ Run these from the repository checkout with the package installed. Both use simu
 
 The trusted Python receipt includes the result, verification state, recovery decision, and attempt history. It may contain sensitive diagnostics. Keep it inside the application trust boundary.
 
+### Correlate a saved receipt
+
+Call `execute_with_operation_id(wrapped, correlation_id, *args, **kwargs)` to record your operation ID in the trusted receipt. The correlation ID is the second positional argument and must be a non-blank string. The runtime preserves it exactly. The callable still receives its own business arguments, including any keyword named `operation_id`. Supply both separately when the callable also uses that ID for an authoritative lookup.
+
+The receipt keeps `operation_id` for every returned outcome, even when reconciliation succeeds with `result=None`. Ordinary `execute()` calls have `operation_id=None`. The OpenAI adapter's default output omits this field. The [lost-response demo](examples/lost_response_demo.py) saves a JSON receipt and recovers the ID from it without running the action again. Your application owns storage, lookup and recovery decisions.
+
 ## Permissions and approvals
 
 - `allow` is the default. Use `execute()` to apply runtime verification and recovery.
@@ -113,7 +119,7 @@ The [live SDK demo](examples/openai_agents_demo.py) requires `OPENAI_API_KEY`. C
 
 ## Compatibility
 
-Python 3.10–3.12 are tested. The stable API is the package-level `action`, `execute`, `Action`, `ActionConfig`, `Permission`, `Recovery`, `Approval`, `ApprovalDecision`, `ApprovalRequest`, `Attempt`, `ExecutionReceipt`, and `ExecutionStatus`, plus `as_openai_tool` from `action_runtime.adapters.openai_agents`. The documented receipt statuses and model-facing fields are part of the contract. Treat diagnostic messages as human-readable text and allow new optional fields. Breaking changes to the stable surface require a major release.
+Python 3.10–3.12 are tested. The stable API is the package-level `action`, `execute`, `execute_with_operation_id`, `Action`, `ActionConfig`, `Permission`, `Recovery`, `Approval`, `ApprovalDecision`, `ApprovalRequest`, `Attempt`, `ExecutionReceipt`, and `ExecutionStatus`, plus `as_openai_tool` from `action_runtime.adapters.openai_agents`. The documented receipt statuses and model-facing fields are part of the contract. Treat diagnostic messages as human-readable text and allow new optional fields. Breaking changes to the stable surface require a major release.
 
 See the [changelog and migration guide](CHANGELOG.md#upgrading-from-v020). Use [CONTRIBUTING.md](CONTRIBUTING.md) for development and testing. After v1.0, maintenance prioritizes security fixes, confirmed defects, compatibility, and improvements supported by demonstrated user demand.
 

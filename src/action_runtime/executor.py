@@ -5,6 +5,7 @@ import inspect
 import json
 import math
 import time
+from dataclasses import replace
 from typing import Any
 
 from ._approval import argument_digest, encode_call
@@ -229,3 +230,21 @@ async def execute(
         action, started=started, history=history,
         approval=resolved_approval, result=value,
     )
+
+
+async def execute_with_operation_id(
+    action: Action[..., Any],
+    operation_id: str,
+    /,
+    *args: Any,
+    approval: Approval | ApprovalDecision | str | None = None,
+    **kwargs: Any,
+) -> ExecutionReceipt:
+    """Execute an action and attach an application-supplied ID to its receipt."""
+    if not isinstance(operation_id, str):
+        raise TypeError("operation_id must be a string")
+    if not str.strip(operation_id):
+        raise ValueError("operation_id must not be empty or whitespace-only")
+
+    receipt = await execute(action, *args, approval=approval, **kwargs)
+    return replace(receipt, operation_id=operation_id)

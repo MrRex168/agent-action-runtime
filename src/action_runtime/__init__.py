@@ -1,5 +1,5 @@
 from .action import Action, ActionConfig, Permission, Recovery, action
-from .executor import execute
+from .executor import execute, execute_with_operation_id
 from .models import (
     Approval,
     ApprovalDecision,
@@ -22,6 +22,7 @@ __all__ = [
     "Recovery",
     "action",
     "execute",
+    "execute_with_operation_id",
 ]
 
 __version__ = "1.0.0"

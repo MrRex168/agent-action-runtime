@@ -17,6 +17,7 @@ def test_public_api_exports_expected_symbols() -> None:
         "Recovery",
         "action",
         "execute",
+        "execute_with_operation_id",
     }
 
     assert set(action_runtime.__all__) == expected

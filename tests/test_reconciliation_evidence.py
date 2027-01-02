@@ -124,13 +124,14 @@ async def test_found_evidence_preserves_approval_and_correlation_in_saved_receip
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("policy", "retry_safe", "attempts", "status"), [
-    ("retry", True, 2, ExecutionStatus.FAILED),
-    ("retry", False, 1, ExecutionStatus.FAILED),
-    ("fail", True, 1, ExecutionStatus.FAILED),
-    ("escalate", True, 1, ExecutionStatus.NEEDS_REVIEW),
+@pytest.mark.parametrize(("policy", "retry_safe", "attempts", "status", "recovery"), [
+    ("retry", True, 2, ExecutionStatus.FAILED, "retry"),
+    ("retry", False, 1, ExecutionStatus.NEEDS_REVIEW, "escalate"),
+    ("fail", False, 1, ExecutionStatus.NEEDS_REVIEW, "escalate"),
+    ("fail", True, 1, ExecutionStatus.FAILED, "fail"),
+    ("escalate", True, 1, ExecutionStatus.NEEDS_REVIEW, "escalate"),
 ])
-async def test_final_negative_respects_configured_recovery(policy, retry_safe, attempts, status):
+async def test_final_negative_respects_configured_recovery(policy, retry_safe, attempts, status, recovery):
     evidence = ReconciliationResult(ReconciliationOutcome.NOT_FOUND, final=True)
 
     @action(on_failure=policy, retries=1, retry_safe=retry_safe, reconcile=lambda: evidence)
@@ -139,7 +140,7 @@ async def test_final_negative_respects_configured_recovery(policy, retry_safe, a
 
     receipt = await execute(write)
     assert receipt.status is status
-    assert receipt.recovery == policy
+    assert receipt.recovery == recovery
     assert receipt.attempts == attempts
     assert all(item.reconciliation == evidence and item.reconciled is False for item in receipt.history)
 

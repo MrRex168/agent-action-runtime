@@ -65,10 +65,7 @@ def _terminal_failure(action: Action[..., Any], *, started: float,
                       result: Any, outcome_uncertain: bool) -> ExecutionReceipt:
     final_attempt = history[-1]
     recovery = action.config.on_failure
-    # A final negative uses the configured policy even when replay is unsafe.
-    if outcome_uncertain or (
-        final_attempt.reconciliation is None and action.config.retry_safe is not True
-    ):
+    if outcome_uncertain or action.config.retry_safe is not True:
         recovery = Recovery.ESCALATE
     status = ExecutionStatus.NEEDS_REVIEW if recovery is Recovery.ESCALATE else ExecutionStatus.FAILED
     return ExecutionReceipt(

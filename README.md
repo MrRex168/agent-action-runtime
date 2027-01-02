@@ -105,7 +105,7 @@ Return `ReconciliationResult(outcome, final=False, evidence_timestamp=None, prov
 | --- | --- |
 | `FOUND` | The lookup confirmed the original operation. The receipt returns verified `success` with `result=None`. |
 | `NOT_FOUND` with `final=False` | The operation might still commit or be absent from the current view. The receipt returns `needs_review` without replay. |
-| `NOT_FOUND` with `final=True` | The application established that the original operation did not commit and cannot commit later. The runtime follows the existing recovery policy and only retries with `retry_safe=True`, a remaining retry budget, and `on_failure="retry"`. |
+| `NOT_FOUND` with `final=True` | The application established that the original operation did not commit and cannot commit later. A terminal failure still returns `needs_review` when the action is not declared retry-safe. Automatic retries require `retry_safe=True`, `on_failure="retry"`, and a remaining retry budget. |
 | `UNKNOWN` or lookup exception | The receipt returns `needs_review` without replay. |
 
 Use `evidence_timestamp` for the time the source data represents, such as an ISO 8601 timestamp. The provider version and position can identify a source snapshot. These fields are informational. Even a lookup performed after a timeout can miss a later commit. Set `final=True` only when the provider gives you grounds to rule out both a prior and a later commit.

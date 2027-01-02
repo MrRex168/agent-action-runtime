@@ -10,7 +10,16 @@ from typing import Any
 
 from ._approval import argument_digest, encode_call
 from .action import Action, Permission, Recovery
-from .models import Approval, ApprovalDecision, ApprovalRequest, Attempt, ExecutionReceipt, ExecutionStatus
+from .models import (
+    Approval,
+    ApprovalDecision,
+    ApprovalRequest,
+    Attempt,
+    ExecutionReceipt,
+    ExecutionStatus,
+    ReconciliationOutcome,
+    ReconciliationResult,
+)
 
 
 class _ActionDeadlineExceeded(Exception):
@@ -53,12 +62,15 @@ async def _verify(action: Action[..., Any], value: Any) -> bool | None:
 
 def _terminal_failure(action: Action[..., Any], *, started: float,
                       history: list[Attempt], approval: Approval | None,
-                      result: Any) -> ExecutionReceipt:
+                      result: Any, outcome_uncertain: bool) -> ExecutionReceipt:
+    final_attempt = history[-1]
     recovery = action.config.on_failure
-    if action.config.retry_safe is not True:
+    # A final negative uses the configured policy even when replay is unsafe.
+    if outcome_uncertain or (
+        final_attempt.reconciliation is None and action.config.retry_safe is not True
+    ):
         recovery = Recovery.ESCALATE
     status = ExecutionStatus.NEEDS_REVIEW if recovery is Recovery.ESCALATE else ExecutionStatus.FAILED
-    final_attempt = history[-1]
     return ExecutionReceipt(
         action=action.name, status=status, attempts=final_attempt.number,
         duration_ms=(time.perf_counter() - started) * 1000,
@@ -202,6 +214,9 @@ async def execute(
 
         reconciled: bool | None = None
         reconciliation_error: str | None = None
+        reconciliation: ReconciliationResult | None = None
+        outcome_uncertain = False
+        legacy_negative = False
         if error is not None and action.config.reconcile is not None:
             try:
                 if approved_call is not None:
@@ -209,14 +224,26 @@ async def execute(
                 outcome = action.config.reconcile(*args, **kwargs)
                 if inspect.isawaitable(outcome):
                     outcome = await outcome
-                reconciled = outcome is True
+                if isinstance(outcome, ReconciliationResult):
+                    reconciliation = outcome
+                    reconciled = outcome.outcome is ReconciliationOutcome.FOUND
+                    final_negative = (
+                        outcome.outcome is ReconciliationOutcome.NOT_FOUND and outcome.final
+                    )
+                    outcome_uncertain = not (reconciled or final_negative)
+                else:
+                    reconciled = outcome is True
+                    outcome_uncertain = not reconciled
+                    legacy_negative = outcome is False
             except Exception as exc:
                 reconciled = False
+                outcome_uncertain = True
                 reconciliation_error = f"{type(exc).__name__}: {exc}"
 
         history.append(Attempt(
             number=attempt, executed=True, verified=verified, error=error,
             reconciled=reconciled, reconciliation_error=reconciliation_error,
+            reconciliation=reconciliation,
         ))
         if error is None or reconciled is True:
             return ExecutionReceipt(
@@ -226,9 +253,13 @@ async def execute(
                 approval=resolved_approval, history=tuple(history),
             )
 
+        # Preserve explicitly configured retries for legacy False callbacks.
+        if outcome_uncertain and not legacy_negative:
+            break
+
     return _terminal_failure(
         action, started=started, history=history,
-        approval=resolved_approval, result=value,
+        approval=resolved_approval, result=value, outcome_uncertain=outcome_uncertain,
     )
 
 

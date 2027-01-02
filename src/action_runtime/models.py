@@ -34,6 +34,28 @@ class Approval:
     expires_at: float | None = None
 
 
+class ReconciliationOutcome(str, Enum):
+    FOUND = "found"
+    NOT_FOUND = "not_found"
+    UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True, slots=True)
+class ReconciliationResult:
+    """Evidence for the original operation from an application-owned lookup."""
+
+    outcome: ReconciliationOutcome
+    final: bool = False
+    evidence_timestamp: str | None = None
+    provider_version: str | int | None = None
+    provider_position: str | int | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "outcome", ReconciliationOutcome(self.outcome))
+        if type(self.final) is not bool:
+            raise TypeError("reconciliation finality must be a boolean")
+
+
 @dataclass(frozen=True, slots=True)
 class Attempt:
     number: int
@@ -42,6 +64,7 @@ class Attempt:
     error: str | None = None
     reconciled: bool | None = None
     reconciliation_error: str | None = None
+    reconciliation: ReconciliationResult | None = None
 
 
 @dataclass(frozen=True, slots=True)

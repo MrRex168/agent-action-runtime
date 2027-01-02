@@ -7,6 +7,8 @@ from .models import (
     Attempt,
     ExecutionReceipt,
     ExecutionStatus,
+    ReconciliationOutcome,
+    ReconciliationResult,
 )
 
 __all__ = [
@@ -20,6 +22,8 @@ __all__ = [
     "ExecutionStatus",
     "Permission",
     "Recovery",
+    "ReconciliationOutcome",
+    "ReconciliationResult",
     "action",
     "execute",
     "execute_with_operation_id",

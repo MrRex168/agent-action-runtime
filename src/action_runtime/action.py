@@ -7,12 +7,13 @@ from typing import Any, Awaitable, Callable, Generic, ParamSpec, TypeVar
 from uuid import uuid4
 
 from ._approval import argument_digest, encode_call
-from .models import Approval, ApprovalRequest
+from .models import Approval, ApprovalRequest, ReconciliationResult
 
 P = ParamSpec("P")
 R = TypeVar("R")
 Verifier = Callable[[Any], bool | Awaitable[bool]]
-Reconciler = Callable[..., bool | Awaitable[bool]]
+ReconciliationValue = bool | ReconciliationResult
+Reconciler = Callable[..., ReconciliationValue | Awaitable[ReconciliationValue]]
 ApprovalValidator = Callable[[Approval], bool | Awaitable[bool]]
 
 

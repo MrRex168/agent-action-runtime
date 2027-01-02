@@ -29,4 +29,4 @@ __all__ = [
     "execute_with_operation_id",
 ]
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"

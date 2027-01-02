@@ -1,6 +1,6 @@
 # Agent Action Runtime
 
-[![Package version 1.0.0](https://img.shields.io/badge/package-1.0.0-blue)](https://github.com/MrRex168/agent-action-runtime/releases)
+[![Latest GitHub release](https://img.shields.io/github/v/release/MrRex168/agent-action-runtime)](https://github.com/MrRex168/agent-action-runtime/releases)
 [![Python 3.10–3.12 tested](https://img.shields.io/badge/tested%20Python-3.10%20%E2%80%93%203.12-blue)](#compatibility)
 [![MIT license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Tests](https://github.com/MrRex168/agent-action-runtime/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/MrRex168/agent-action-runtime/actions/workflows/tests.yml)
@@ -24,8 +24,6 @@ For a published release, download the wheel from [GitHub Releases](https://githu
 ```bash
 python -m pip install ./agent_action_runtime-*.whl
 ```
-
-To evaluate v1.0.0 before its release assets are published, check out the candidate commit and run `python -m pip install .` from the checkout. Use a separate virtual environment for candidate verification.
 
 ## Quick start
 
@@ -110,13 +108,13 @@ Return `ReconciliationResult(outcome, final=False, evidence_timestamp=None, prov
 
 Use `evidence_timestamp` for the time the source data represents, such as an ISO 8601 timestamp. The provider version and position can identify a source snapshot. These fields are informational. Even a lookup performed after a timeout can miss a later commit. Set `final=True` only when the provider gives you grounds to rule out both a prior and a later commit.
 
-Trusted attempt history stores the structured result in `Attempt.reconciliation`. Legacy `True` still confirms success. Legacy `False` still permits retries that were already explicitly configured and safe, and an unresolved final lookup yields `needs_review`. The existing `reconciled` and `reconciliation_error` fields retain their meanings. The default OpenAI receipt omits the source evidence.
+Trusted attempt history stores the structured result in `Attempt.reconciliation`. Legacy `True` still confirms success. Legacy `False` still permits explicitly configured safe retries. If the outcome remains unresolved when execution stops, the receipt now returns `needs_review`. Lookup exceptions also return `needs_review` and stop replay, even when a retry budget remains. The existing `reconciled` and `reconciliation_error` fields retain their meanings. The default OpenAI receipt omits the source evidence.
 
 The application supplies operation keys and handles review. The runtime provides no durable execution, approval store, sandbox, or exactly-once guarantee. See [SECURITY.md](SECURITY.md) for the trust boundaries and private reporting instructions.
 
 ## Optional OpenAI Agents SDK integration
 
-From a candidate checkout, install with `python -m pip install '.[openai]'`. From a downloaded release wheel, install the extra by appending `[openai]` to the wheel path and quoting the argument.
+Install the optional extra by appending `[openai]` to the downloaded wheel path and quoting the whole argument. From a source checkout, use `python -m pip install '.[openai]'`.
 
 Using the wrapped `update` action from the quick start:
 
@@ -136,6 +134,6 @@ The [live SDK demo](examples/openai_agents_demo.py) requires `OPENAI_API_KEY`. C
 
 Python 3.10–3.12 are tested. The stable API is the package-level `action`, `execute`, `execute_with_operation_id`, `Action`, `ActionConfig`, `Permission`, `Recovery`, `Approval`, `ApprovalDecision`, `ApprovalRequest`, `Attempt`, `ExecutionReceipt`, `ExecutionStatus`, `ReconciliationOutcome`, and `ReconciliationResult`, plus `as_openai_tool` from `action_runtime.adapters.openai_agents`. The documented receipt statuses and model-facing fields are part of the contract. Treat diagnostic messages as human-readable text and allow new optional fields. Breaking changes to the stable surface require a major release.
 
-See the [changelog and migration guide](CHANGELOG.md#upgrading-from-v020). Use [CONTRIBUTING.md](CONTRIBUTING.md) for development and testing. After v1.0, maintenance prioritizes security fixes, confirmed defects, compatibility, and improvements supported by demonstrated user demand.
+Upgrading from v1.0.0? See the [v1.1.0 migration guide](CHANGELOG.md#upgrading-from-v100). Use [CONTRIBUTING.md](CONTRIBUTING.md) for development and testing. After v1.0, maintenance prioritizes security fixes, confirmed defects, compatibility, and improvements supported by demonstrated user demand.
 
 License available under [MIT](LICENSE).

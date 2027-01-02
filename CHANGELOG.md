@@ -1,5 +1,24 @@
 # Changelog
 
+## v1.1.0
+
+### Highlights
+
+- **Correlate saved receipts.** Use `execute_with_operation_id(action, operation_id, /, *args, approval=None, **kwargs)` to preserve an application-supplied ID in the trusted receipt. This includes reconciled writes with `result=None` and outcomes requiring review. [PR #19](https://github.com/MrRex168/agent-action-runtime/pull/19)
+- **Describe reconciliation evidence.** A callback can return `ReconciliationResult` with a `ReconciliationOutcome`, explicit negative finality, and optional source timestamp, version, or position. Trusted attempt history retains the evidence. The OpenAI adapter keeps its existing model-facing fields. [PR #20](https://github.com/MrRex168/agent-action-runtime/pull/20)
+- **Restore the operation ID from the receipt alone.** The offline lost-response demo shows a single write and recovers the ID after saving and restoring the receipt. [Lost-response demo](examples/lost_response_demo.py)
+
+### Upgrading from v1.0.0
+
+- Existing `execute()` calls keep their signatures and continue forwarding business arguments. Pass the correlation ID positionally to the opt-in entry point and supply any callable `operation_id` keyword separately. Ordinary receipts have `operation_id=None`.
+- Legacy `True` still confirms success. Legacy `False` still permits explicitly configured safe retries. When its outcome remains unresolved at termination, expect `needs_review`. A reconciliation exception now stops without replay and returns `needs_review`, including when a retry budget remains.
+- Structured `FOUND` confirms success. Non-final `NOT_FOUND` and `UNKNOWN` stop without replay. A final negative can follow the configured recovery policy for retry-safe actions. Terminal failures for actions without `retry_safe=True` still return `needs_review`. Automatic replay requires `retry_safe=True`, `on_failure="retry"`, and a remaining retry budget.
+- Trusted receipt serializers that enforce exact field lists should allow the optional `ExecutionReceipt.operation_id` and `Attempt.reconciliation` fields. Application code owns storage, reconciliation, and the finality decision. Source metadata describes evidence and does not establish finality.
+
+### Community thanks
+
+Thanks to [@Exzentttt](https://github.com/Exzentttt) for the recovery and operation-correlation scenario, [@recued](https://github.com/recued) for the receipt-only restoration test, and [@salahmakboul](https://github.com/salahmakboul) for the stale-evidence analysis, explicit finality proposal, and delayed-commit regression scenario. [Discussion #18](https://github.com/MrRex168/agent-action-runtime/discussions/18)
+
 ## v1.0.0
 
 ### Highlights

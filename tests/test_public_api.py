@@ -15,6 +15,8 @@ def test_public_api_exports_expected_symbols() -> None:
         "ExecutionStatus",
         "Permission",
         "Recovery",
+        "ReconciliationOutcome",
+        "ReconciliationResult",
         "action",
         "execute",
         "execute_with_operation_id",

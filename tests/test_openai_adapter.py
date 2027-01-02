@@ -5,7 +5,7 @@ import types
 
 import pytest
 
-from action_runtime import action, execute
+from action_runtime import ReconciliationOutcome, ReconciliationResult, action, execute
 from action_runtime.adapters.openai_agents import as_openai_tool
 
 
@@ -208,3 +208,25 @@ async def test_tool_omits_trusted_operation_id(wrap_tool, monkeypatch) -> None:
     assert json.loads(output)["status"] == "success"
     assert "operation_id" not in json.loads(output)
     assert "private-operation-id" not in output
+
+
+@pytest.mark.asyncio
+async def test_tool_omits_structured_reconciliation_evidence(wrap_tool) -> None:
+    evidence = ReconciliationResult(
+        ReconciliationOutcome.NOT_FOUND, provider_version="private-snapshot",
+    )
+
+    @action(reconcile=lambda: evidence)
+    def write() -> None:
+        raise ConnectionError("response lost")
+
+    output = await wrap_tool(write, description="Write value.")()
+    assert json.loads(output) == {
+        "action": "write",
+        "status": "needs_review",
+        "attempts": 1,
+        "verified": None,
+        "recovery": "escalate",
+        "error_code": "outcome_uncertain",
+    }
+    assert "private-snapshot" not in output

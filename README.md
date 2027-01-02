@@ -93,9 +93,24 @@ The trusted validator checks the issued record and returns literal `True` only a
 
 - **Verify the outcome.** A `verify(result)` callback can read the actual state after the action finishes. Untimed callables that return awaitables are awaited before verification.
 - **Enable replay explicitly.** For automatic retries, set a positive `retries` budget, `retry_safe=True`, and `on_failure="retry"`. Do this only when replay is harmless or the downstream system enforces deduplication. For retry-safe actions, `fail` stops after one failure and `escalate` sends it to review. An unresolved failure without a retry-safety declaration returns `needs_review` after one attempt.
-- **Reconcile uncertain writes.** A read-only `reconcile` callback receives the action arguments after invocation or verification fails. Use a separate immutable operation key against the system of record. Returning literal `True` produces a verified success with no result payload. A false result or exception cannot authorize replay on its own.
+- **Reconcile uncertain writes.** A read-only `reconcile` callback receives the action arguments after invocation or verification fails. Use a separate immutable operation key against the system of record.
 - **Account for mutable inputs.** Ordinary calls keep Python object references across attempts and reconciliation. Approval-bound calls reconstruct fresh inputs from the approved snapshot.
 - **Bound I/O at the application.** A timeout applies to an individual async action attempt and can outlast the configured duration while cancellation completes. Sync actions with a timeout are rejected before invocation. Sync callbacks run inline. Configure I/O deadlines for verification, reconciliation, and approval validators. Caller cancellation propagates without a receipt or automatic replay and cannot roll back a remote write.
+
+### Report reconciliation evidence
+
+Return `ReconciliationResult(outcome, final=False, evidence_timestamp=None, provider_version=None, provider_position=None)` from a sync or async reconciler. Use a `ReconciliationOutcome` member:
+
+| Outcome | Runtime interpretation |
+| --- | --- |
+| `FOUND` | The lookup confirmed the original operation. The receipt returns verified `success` with `result=None`. |
+| `NOT_FOUND` with `final=False` | The operation might still commit or be absent from the current view. The receipt returns `needs_review` without replay. |
+| `NOT_FOUND` with `final=True` | The application established that the original operation did not commit and cannot commit later. A terminal failure still returns `needs_review` when the action is not declared retry-safe. Automatic retries require `retry_safe=True`, `on_failure="retry"`, and a remaining retry budget. |
+| `UNKNOWN` or lookup exception | The receipt returns `needs_review` without replay. |
+
+Use `evidence_timestamp` for the time the source data represents, such as an ISO 8601 timestamp. The provider version and position can identify a source snapshot. These fields are informational. Even a lookup performed after a timeout can miss a later commit. Set `final=True` only when the provider gives you grounds to rule out both a prior and a later commit.
+
+Trusted attempt history stores the structured result in `Attempt.reconciliation`. Legacy `True` still confirms success. Legacy `False` still permits retries that were already explicitly configured and safe, and an unresolved final lookup yields `needs_review`. The existing `reconciled` and `reconciliation_error` fields retain their meanings. The default OpenAI receipt omits the source evidence.
 
 The application supplies operation keys and handles review. The runtime provides no durable execution, approval store, sandbox, or exactly-once guarantee. See [SECURITY.md](SECURITY.md) for the trust boundaries and private reporting instructions.
 
@@ -119,7 +134,7 @@ The [live SDK demo](examples/openai_agents_demo.py) requires `OPENAI_API_KEY`. C
 
 ## Compatibility
 
-Python 3.10–3.12 are tested. The stable API is the package-level `action`, `execute`, `execute_with_operation_id`, `Action`, `ActionConfig`, `Permission`, `Recovery`, `Approval`, `ApprovalDecision`, `ApprovalRequest`, `Attempt`, `ExecutionReceipt`, and `ExecutionStatus`, plus `as_openai_tool` from `action_runtime.adapters.openai_agents`. The documented receipt statuses and model-facing fields are part of the contract. Treat diagnostic messages as human-readable text and allow new optional fields. Breaking changes to the stable surface require a major release.
+Python 3.10–3.12 are tested. The stable API is the package-level `action`, `execute`, `execute_with_operation_id`, `Action`, `ActionConfig`, `Permission`, `Recovery`, `Approval`, `ApprovalDecision`, `ApprovalRequest`, `Attempt`, `ExecutionReceipt`, `ExecutionStatus`, `ReconciliationOutcome`, and `ReconciliationResult`, plus `as_openai_tool` from `action_runtime.adapters.openai_agents`. The documented receipt statuses and model-facing fields are part of the contract. Treat diagnostic messages as human-readable text and allow new optional fields. Breaking changes to the stable surface require a major release.
 
 See the [changelog and migration guide](CHANGELOG.md#upgrading-from-v020). Use [CONTRIBUTING.md](CONTRIBUTING.md) for development and testing. After v1.0, maintenance prioritizes security fixes, confirmed defects, compatibility, and improvements supported by demonstrated user demand.
 
